@@ -68,8 +68,9 @@ function change(n) {
   draw();
 }
 
-function pinch() {
-  if (isLive()) { live = { count: 0, last: live.count }; save(); draw(); }   // RESET
+let pinchTimes = [];
+  function pinch() {
+  if (isLive()) { const now = Date.now(); pinchTimes = pinchTimes.filter(t => now - t < 1000); pinchTimes.push(now); if (pinchTimes.length === 3) { pinchTimes = []; live = { count: 0, last: live.count }; save(); draw(); } }
   else if (checked) newShoe();
   else check();
 }
@@ -116,7 +117,7 @@ function draw() {
   if (isLive()) {
     $('info').textContent = '';
     $('msg').textContent = live.last === null ? '' : 'Before reset: ' + signed(live.last);
-    $('help').innerHTML = 'Up +1 &nbsp; Down −1 &nbsp; Pinch: reset<br>Left / right: speed drills';
+    $('help').innerHTML = 'Up +1 &nbsp; Down −1 &nbsp; 3 fast pinches: reset<br>Left / right: speed drills';
   } else {
     const c = shoe[pos - 1];
     $('card').textContent = c.r + c.s;
@@ -138,6 +139,7 @@ const actions = {
 document.addEventListener('keydown', e => {
   const act = actions[e.key];
   if (!act) return;
+  if (e.key !== 'Enter') pinchTimes = [];
   e.preventDefault();
   if (!e.repeat) act();                  // one swipe = one count
 });
