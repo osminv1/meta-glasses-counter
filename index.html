@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=600, height=600, initial-scale=1, user-scalable=no">
+<title>Live Count</title>
+<style>
+  /* Black is transparent on the glasses. */
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #000; overflow: hidden; }
+  #app {
+    width: 600px; height: 600px; padding: 28px;
+    background: #000; color: #fff; outline: none; touch-action: none;
+    font-family: system-ui, sans-serif; text-align: center;
+    display: flex; flex-direction: column; justify-content: space-between;
+  }
+  #top { display: flex; justify-content: space-between; font-size: 28px; color: #cfd8dc; }
+  #card { font-size: 130px; font-weight: 700; line-height: 1.1; }
+  #card.red { color: #ff7a7a; }
+  #count { font-size: 260px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+  .drill #count { font-size: 170px; }
+  .live #card { display: none; }
+  .plus { color: #5dff9b; } .minus { color: #ffb14a; }
+  #msg { font-size: 30px; min-height: 40px; }
+  #help { font-size: 24px; color: #cfd8dc; line-height: 1.35; }
+</style>
+</head>
+<body>
+<div id="app" tabindex="0">
+  <div id="top"><span id="mode"></span><span id="info"></span></div>
+  <div id="card"></div>
+  <div id="count">0</div>
+  <div id="msg"></div>
+  <div id="help"></div>
+</div>
+<script>
+// Decks used in the drills. Change it here, or add ?decks=8 to the URL.
+const DECKS = Math.min(8, Math.max(1, parseInt(new URLSearchParams(location.search).get('decks')) || 2));
+
+// Swipe left/right moves through these. ms 0 = live counter, no cards dealt.
+const MODES = [
+  { name: 'Live count', ms: 0 },
+  { name: 'Drill 3s', ms: 3000 },
+  { name: 'Drill 2s', ms: 2000 },
+  { name: 'Drill 1s', ms: 1000 }
+];
+const RANKS = ['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
+const SUITS = ['♠','♥','♦','♣'];
+const $ = id => document.getElementById(id);
+const signed = n => n > 0 ? '+' + n : n < 0 ? '−' + Math.abs(n) : '0';
+
+let mode = 0, timer = null;
+let live = load();                       // { count, last }
+let drill = 0, actual = 0, shoe = [], pos = 0, checked = false;
+
+// Keep the live count if the glasses sleep or the app reloads
+function load() {
+  try { return JSON.parse(localStorage.getItem('live')) || { count: 0, last: null }; }
+  catch { return { count: 0, last: null }; }
+}
+function save() { try { localStorage.setItem('live', JSON.stringify(live)); } catch {} }
+
+const isLive = () => MODES[mode].ms === 0;
+
+function change(n) {
+  if (isLive()) { live.count += n; save(); }
+  else if (!checked) drill += n;
+  draw();
+}
+
+function pinch() {
+  if (isLive()) { live = { count: 0, last: live.count }; save(); draw(); }   // RESET
+  else if (checked) newShoe();
+  else check();
+}
+
+function setMode(step) {
+  mode = (mode + step + MODES.length) % MODES.length;
+  clearInterval(timer);
+  if (isLive()) draw(); else newShoe();
+}
+
+// Hi-Lo: 2-6 = +1, 7-9 = 0, 10-A = -1
+function value(r) {
+  if (['2','3','4','5','6'].includes(r)) return 1;
+  return ['7','8','9'].includes(r) ? 0 : -1;
+}
+
+function newShoe() {
+  shoe = [];
+  for (let d = 0; d < DECKS; d++) for (const s of SUITS) for (const r of RANKS) shoe.push({ r, s });
+  for (let i = shoe.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shoe[i], shoe[j]] = [shoe[j], shoe[i]];
+  }
+  pos = drill = actual = 0; checked = false;
+  deal();
+  clearInterval(timer);
+  timer = setInterval(deal, MODES[mode].ms);
+}
+
+function deal() {
+  if (pos >= shoe.length) return check();
+  actual += value(shoe[pos++].r);
+  draw();
+}
+
+function check() { checked = true; clearInterval(timer); draw(); }
+
+function draw() {
+  const n = isLive() ? live.count : drill;
+  $('app').className = isLive() ? 'live' : 'drill';
+  $('mode').textContent = MODES[mode].name;
+  $('count').textContent = signed(n);
+  $('count').className = n > 0 ? 'plus' : n < 0 ? 'minus' : '';
+  if (isLive()) {
+    $('info').textContent = '';
+    $('msg').textContent = live.last === null ? '' : 'Before reset: ' + signed(live.last);
+    $('help').innerHTML = 'Up +1 &nbsp; Down −1 &nbsp; Pinch: reset<br>Left / right: speed drills';
+  } else {
+    const c = shoe[pos - 1];
+    $('card').textContent = c.r + c.s;
+    $('card').className = (c.s === '♥' || c.s === '♦') ? 'red' : '';
+    $('info').textContent = pos + '/' + shoe.length;
+    $('msg').textContent = !checked ? '' : drill === actual ? 'Correct!' : 'Real count: ' + signed(actual);
+    $('help').innerHTML = 'Up +1 &nbsp; Down −1 &nbsp; Pinch: ' + (checked ? 'reshuffle' : 'check') + '<br>Left / right: change mode';
+  }
+}
+
+// Swipes arrive as arrow keys, pinch arrives as Enter
+const actions = {
+  ArrowUp:    () => change(+1),
+  ArrowDown:  () => change(-1),
+  ArrowRight: () => setMode(+1),
+  ArrowLeft:  () => setMode(-1),
+  Enter:      pinch
+};
+document.addEventListener('keydown', e => {
+  const act = actions[e.key];
+  if (!act) return;
+  e.preventDefault();
+  if (!e.repeat) act();                  // one swipe = one count
+});
+
+$('app').focus();
+draw();
+</script>
+</body>
+</html>
